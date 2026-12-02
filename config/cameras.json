@@ -1,0 +1,59 @@
+{
+  "recorder_defaults": {
+    "analysis_fps": 5,
+    "analysis_width": 320,
+    "grid_rows": 9,
+    "grid_cols": 16,
+    "start_threshold": 0.006,
+    "stop_threshold": 0.003,
+    "start_min_s": 0.8,
+    "pre_roll_s": 3,
+    "post_roll_s": 4,
+    "min_chunk_s": 8,
+    "max_chunk_s": 60,
+    "low_motion": 0.005,
+    "high_motion": 0.05,
+    "global_change_ratio": 0.5,
+    "auto_mask": true,
+    "auto_mask_duty": 0.6,
+    "heartbeat_s": 600,
+    "ignore_regions": [],
+    "warmup_s": 20
+  },
+  "cameras": [
+    {
+      "id": "server-room",
+      "name": "Server-Room",
+      "rtsp_url": "rtsp://192.168.0.175:5542/ecdabd4a-faa1-4a2e-8a92-31257848c836/0",
+      "timezone": "Asia/Kolkata",
+      "enabled": true,
+      "recorder": {
+        "ignore_regions": [
+          [
+            0.0,
+            0.0,
+            0.3,
+            0.1
+          ]
+        ]
+      }
+    },
+    {
+      "id": "outside-office",
+      "name": "Outside-Office",
+      "rtsp_url": "rtsp://192.168.0.175:5542/402f4884-c744-455d-a1cb-6bdb07796350/0",
+      "timezone": "Asia/Kolkata",
+      "enabled": true,
+      "recorder": {
+        "ignore_regions": [
+          [
+            0.0,
+            0.0,
+            0.3,
+            0.1
+          ]
+        ]
+      }
+    }
+  ]
+}

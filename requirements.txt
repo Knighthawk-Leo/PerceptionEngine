@@ -1,0 +1,8 @@
+av>=14
+opencv-python-headless>=4.10
+numpy>=2.0
+psycopg[binary,pool]>=3.2
+qdrant-client>=1.16,<1.17
+fastapi>=0.115
+uvicorn[standard]>=0.30
+httpx>=0.27

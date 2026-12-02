@@ -1,0 +1,137 @@
+name: videorag
+
+# Everything runs here: docker compose up -d --build
+#   web       operator console (Next.js)            http://localhost:3000
+#   api       FastAPI backend + media               http://localhost:8710
+#   worker    pipeline jobs + knowledge maintenance
+#   recorder  motion recorder, one process per camera
+#   migrate   one-shot schema migration before the others start
+#   postgres  VideoRAG's own database                localhost:5434
+#   vjepa2    V-JEPA 2 dynamics embeddings, local GPU
+# Qdrant is the host's existing instance (only videorag_* collections are touched); the LLM/VLM/embedding
+# servers are the remote vLLM endpoints in models.json.
+# Variables here are prefixed DOCKER_ so they never pick up the host-oriented values in .env, which compose
+# also reads for interpolation (.env says localhost:6333; inside a container that is the container itself).
+
+x-python: &python
+  build: .
+  image: videorag-app:latest
+  user: "${VIDEORAG_UID:-1000}:${VIDEORAG_GID:-1000}"
+  restart: unless-stopped
+  environment:
+    VIDEORAG_DATABASE_URL: postgresql://videorag:videorag@postgres:5432/videorag
+    VIDEORAG_QDRANT_URL: ${DOCKER_QDRANT_URL:-http://host.docker.internal:6333}
+    VIDEORAG_COLLECTION_PREFIX: videorag_
+    VIDEORAG_DATA_DIR: /app/data
+    VIDEORAG_MODELS_FILE: /app/models.json
+    VIDEORAG_CAMERAS_FILE: /app/config/cameras.json
+    VIDEORAG_MODEL_DYNAMICS_EMBED_ENDPOINT: http://vjepa2:8000
+    VIDEORAG_MEDIA_TRANSFER: base64
+    VIDEORAG_PUBLIC_BASE_URL: ${DOCKER_PUBLIC_BASE_URL:-http://localhost:8710}
+    VIDEORAG_ALLOW_THINKING: "0"
+    VIDEORAG_WORKER_THREADS: "4"
+    TZ: Asia/Kolkata
+  volumes:
+    - ./data:/app/data
+    - ./models.json:/app/models.json:ro
+    - ./config:/app/config:ro
+  extra_hosts:
+    - host.docker.internal:host-gateway
+  depends_on:
+    postgres: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: videorag-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: videorag
+      POSTGRES_PASSWORD: videorag
+      POSTGRES_DB: videorag
+    ports:
+      - "5434:5432"
+    volumes:
+      - videorag_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U videorag -d videorag"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # V-JEPA 2 dynamics embeddings, served locally. Uses the GPU if the NVIDIA runtime is present
+  # (set VJEPA_DEVICE=cpu to force CPU). Weights go to the host Hugging Face cache.
+  vjepa2:
+    build: ./model_servers/vjepa2
+    image: videorag-vjepa2:latest
+    container_name: videorag-vjepa2
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8720:8000"
+    environment:
+      VJEPA_MODEL: facebook/vjepa2-vitl-fpc64-256
+      VJEPA_DEVICE: ${VJEPA_DEVICE:-auto}
+      VJEPA_SAMPLE_FPS: "4"
+      VJEPA_FRAMES_PER_WINDOW: "16"
+    volumes:
+      - ${HF_CACHE_DIR:-${HOME}/.cache/huggingface}:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  migrate:
+    <<: *python
+    container_name: videorag-migrate
+    command: ["setup"]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *python
+    container_name: videorag-api
+    command: ["serve", "--host", "0.0.0.0", "--port", "8710"]
+    ports:
+      - "8710:8710"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8710/ping', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  worker:
+    <<: *python
+    container_name: videorag-worker
+    command: ["work"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      vjepa2: { condition: service_started }
+
+  recorder:
+    <<: *python
+    container_name: videorag-recorder
+    command: ["record"]
+    stop_grace_period: 30s
+
+  web:
+    build:
+      context: ./web
+      args:
+        API_URL: http://api:8710
+    image: videorag-web:latest
+    container_name: videorag-web
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  videorag_pg:

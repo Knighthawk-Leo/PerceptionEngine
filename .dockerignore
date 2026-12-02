@@ -1,0 +1,9 @@
+.venv
+data
+web
+docs
+model_servers
+scripts
+.env
+**/__pycache__
+**/*.pyc

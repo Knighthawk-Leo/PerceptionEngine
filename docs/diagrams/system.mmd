@@ -1,0 +1,45 @@
+%%{init: {"flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 40, "rankSpacing": 60}, "themeVariables": {"fontSize": "14px"}}}%%
+flowchart LR
+  subgraph CAM["Cameras · RTSP · H.264 1080p25 · 4 s GOP"]
+    direction TB
+    C1["Server-Room"]
+    C2["Outside-Office"]
+  end
+
+  OP(["Operator<br/>browser"])
+
+  subgraph HOST["VideoRAG host · CPU only, except V-JEPA"]
+    direction TB
+    REC["recorder<br/>1 process per camera<br/>motion detect · stream-copy mp4"]
+    WRK["worker<br/>4 job threads<br/>+ knowledge-base thread"]
+    API["API + UI<br/>FastAPI :8710"]
+    VJ["V-JEPA 2 ViT-L<br/>container :8720<br/>local GPU · RTX 5050"]
+    subgraph STORE["Stores"]
+      direction TB
+      PG[("Postgres 16<br/>container :5434")]
+      QD[("Qdrant :6333<br/>videorag_* only")]
+      FS[["data/<br/>recordings · derived<br/>snapshots · kb"]]
+    end
+  end
+
+  subgraph GPU["Remote GPU servers · OpenAI-compatible HTTP · clips sent as base64 · thinking off"]
+    direction TB
+    subgraph G153["192.168.0.153"]
+      M6004[":6004 Qwen3-VL-30B-A3B-FP8<br/>vlm_fast · reranker"]
+      M7001[":7001 Qwen3.8-27B-FP8<br/>llm_agent · vlm_deep"]
+    end
+    subgraph G210["192.168.0.210"]
+      M6012[":6012 Qwen3-VL-Embedding-8B<br/>mm_embed · max 1 in flight"]
+      M6011[":6011 Qwen3-Embedding-4B<br/>text_embed"]
+    end
+  end
+
+  C1 -- RTSP --> REC
+  C2 -- RTSP --> REC
+  REC -- "chunks · sidecar JSON · snapshots<br/>chunk rows · proxy jobs" --> STORE
+  WRK <-- "jobs · facts · vectors · knowledge" --> STORE
+  WRK -- "clip upload" --> VJ
+  WRK -- "analyse · embed · verify · learn" --> GPU
+  API <--> STORE
+  API -- "plan · search · rerank · answer" --> GPU
+  OP -- "http :8710" --> API

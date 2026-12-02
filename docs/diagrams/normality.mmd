@@ -1,0 +1,42 @@
+%%{init: {"flowchart": {"htmlLabels": true, "curve": "basis"}, "themeVariables": {"fontSize": "14px"}}}%%
+flowchart TB
+  IN["analysed clip<br/>(embed_text done)"]
+  VOC["canonicalise its labels"]
+  HIST["camera history: complete local hours, last 28 days<br/>slot backoff: weekday/weekend × hour → hour → day part → any<br/>(first level with ≥ 5 past hours)"]
+
+  subgraph SIG["Signals (each 0–1, own threshold)"]
+    direction TB
+    S1["activity_time<br/>share of past hours in slot with motion<br/>candidate if motion in &lt; 5%"]
+    S2["rare_fact<br/>moving actor / action / actor@region<br/>in &lt; 5% of active hours"]
+    S3["dynamics_novelty<br/>V-JEPA kNN distance (k=5, ±15 min excluded)<br/>top 1% of last 7 days (≥ 50 refs)"]
+    S4["semantic_novelty<br/>same on caption vectors<br/>top 1%"]
+    S5["vlm_flag<br/>per-clip VLM saw a visible incident<br/>medium / high severity"]
+  end
+
+  GATE{"camera still learning?<br/>&lt; 24 online hours"}
+  ONLYV["only vlm_flag may trigger"]
+  ALL["any signal over its threshold"]
+  SUP{"caption cosine ≥ 0.92 to a clip<br/>the operator marked normal?"}
+  DROP["not raised<br/>(feedback_suppressed recorded)"]
+  GRP{"same camera, same primary signal,<br/>within 180 s of an open alert?"}
+  JOIN["attach to that alert"]
+  CAND["anomalies: candidate<br/>+ verify job"]
+  VER["verify · vlm_deep<br/>clip A + 2 nearest ordinary clips (not flagged, ±30 min excluded)<br/>+ camera card + patterns & rules"]
+  OK["confirmed"]
+  NO["dismissed"]
+  REV["review"]
+  FBK(["operator: real / normal<br/>→ approved knowledge item"])
+
+  IN --> VOC --> HIST --> SIG --> GATE
+  GATE -- yes --> ONLYV --> SUP
+  GATE -- no --> ALL --> SUP
+  SUP -- yes --> DROP
+  SUP -- no --> GRP
+  GRP -- yes --> JOIN
+  GRP -- no --> CAND --> VER
+  VER -- abnormal --> OK
+  VER -- normal --> NO
+  VER -- unclear --> REV
+  OK --> FBK
+  REV --> FBK
+  NO --> FBK

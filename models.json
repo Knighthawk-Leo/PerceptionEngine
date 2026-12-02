@@ -1,0 +1,75 @@
+{
+  "_about": "Model endpoints VideoRAG uses. Re-read continuously: changing an endpoint takes effect without a restart, and a role with an empty endpoint is skipped (its jobs wait). Limits below were measured against the live servers on 2026-11-20.",
+  "models": {
+    "vlm_fast": {
+      "purpose": "Watches every recorded chunk and returns structured facts; builds camera cards; watches the top clips to answer questions.",
+      "hf_model": "Qwen/Qwen3-VL-30B-A3B-Instruct-FP8",
+      "served_model_name": "Qwen/Qwen3-VL-30B-A3B-Instruct-FP8",
+      "endpoint": "http://192.168.0.153:6004/v1",
+      "api_key": "",
+      "max_model_len": 10000,
+      "notes": "A 32-frame 768px proxy costs ~5.5k prompt tokens; the 16-frame 512px 'small' rendition ~1.2k. Answers in ~2s.",
+      "max_concurrency": 4
+    },
+    "mm_embed": {
+      "purpose": "Text-aligned embeddings of each chunk (video) and of search queries (text).",
+      "backend": "vllm_qwen3vl",
+      "hf_model": "Qwen/Qwen3-VL-Embedding-8B",
+      "served_model_name": "Qwen/Qwen3-VL-Embedding-8B",
+      "endpoint": "http://192.168.0.210:6012/v1",
+      "api_key": "",
+      "max_model_len": 8192,
+      "notes": "Accepts video. 48 frames at 768px (8.3k tokens) overflowed the 8192 limit, so proxies are capped at 32 frames; on a length error the small rendition is used instead. 4096-d. The server crashed (HTTP 500, then connection refused) under 4 concurrent video requests on 2026-11-20, so requests to it are serialised.",
+      "max_concurrency": 1
+    },
+    "text_embed": {
+      "purpose": "Embeddings of VLM captions, labels and rules: caption search, label clustering, rule matching.",
+      "hf_model": "Qwen/Qwen3-Embedding-4B",
+      "served_model_name": "Qwen/Qwen3-Embedding-4B",
+      "endpoint": "http://192.168.0.210:6011/v1",
+      "api_key": "",
+      "max_model_len": 8192,
+      "notes": "2560-d."
+    },
+    "llm_agent": {
+      "purpose": "Text reasoning for the query agent: turning a question into a retrieval plan, later summaries and rule induction.",
+      "hf_model": "Qwen/Qwen3.8-27B-FP8",
+      "served_model_name": "Qwen/Qwen3.8-27B-FP8",
+      "endpoint": "http://192.168.0.153:7001/v1",
+      "api_key": "",
+      "max_model_len": 10000,
+      "thinking": false,
+      "notes": "Always reasons before answering unless enable_thinking=false is sent (~18 tok/s). The server does not parse tool calls, so VideoRAG uses JSON-schema outputs instead of tool calling."
+    },
+    "reranker": {
+      "purpose": "Reorders the top search hits. No dedicated reranker is hosted, so the LLM ranks the candidates' structured descriptions (listwise, one call).",
+      "backend": "llm",
+      "hf_model": "Qwen/Qwen3-VL-30B-A3B-Instruct-FP8",
+      "served_model_name": "Qwen/Qwen3-VL-30B-A3B-Instruct-FP8",
+      "endpoint": "http://192.168.0.153:6004/v1",
+      "api_key": "",
+      "max_model_len": 10000,
+      "notes": "Uses the fast 30B MoE: listwise scoring of 15 descriptions takes ~2s here versus ~15s on the 27B dense model. Set backend to \"vllm_qwen3vl_reranker\" and point at a Qwen3-VL-Reranker server to rerank on the clips themselves instead."
+    },
+    "vlm_deep": {
+      "purpose": "Second, slower opinion on candidate anomalies: compares a clip with retrieved normal clips from the same camera and time slot and explains why it is or is not abnormal (phase 3).",
+      "hf_model": "Qwen/Qwen3.8-27B-FP8",
+      "served_model_name": "Qwen/Qwen3.8-27B-FP8",
+      "endpoint": "http://192.168.0.153:7001/v1",
+      "api_key": "",
+      "max_model_len": 10000,
+      "thinking": false,
+      "notes": "Multimodal (images and video). Thinking is off: with it on, this server's ~18 tok/s meant 4-5 minutes per call and replies cut off at the 10k context before the JSON finished (seen 2026-11-20). Instead the JSON schema asks for the comparison/reasoning as its first field, so the model still reasons before deciding."
+    },
+    "dynamics_embed": {
+      "purpose": "Self-supervised motion/dynamics embeddings (V-JEPA 2) for anomaly scoring by distance from normal clips. Not searchable with text.",
+      "backend": "vjepa2",
+      "hf_model": "facebook/vjepa2-vitl-fpc64-256",
+      "served_model_name": "facebook/vjepa2-vitl-fpc64-256",
+      "endpoint": "http://127.0.0.1:8720",
+      "api_key": "",
+      "notes": "Runs locally: `docker compose up -d vjepa2` (model_servers/vjepa2). Uses the local GPU when available, otherwise CPU. 1024-d.",
+      "max_concurrency": 1
+    }
+  }
+}

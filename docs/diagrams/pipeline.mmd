@@ -1,0 +1,30 @@
+%%{init: {"flowchart": {"htmlLabels": true, "curve": "basis"}, "themeVariables": {"fontSize": "14px"}}}%%
+flowchart TB
+  REC["recorder closes a chunk<br/>INSERT chunks + job 'proxy'"]
+
+  subgraph Q["Postgres job queue (table jobs)"]
+    direction LR
+    QN["one row per (chunk, stage)<br/>claimed with FOR UPDATE SKIP LOCKED, oldest chunk first<br/>model_version stored on completion<br/>re-running a stage re-queues everything downstream<br/>no endpoint for a role → its jobs wait<br/>server down → retry in 120 s, attempt not counted"]
+  end
+
+  P["proxy · CPU ffmpeg<br/>768px ≤32 frames (~5.5k tok)<br/>512px ≤16 frames small (~1.2k tok)<br/>3 thumbnails"]
+  A["analyze · vlm_fast<br/>structured facts (JSON schema)<br/>camera card + previous clip as context"]
+  EV["embed_video · mm_embed<br/>video → 4096-d"]
+  ED["embed_dynamics · dynamics_embed<br/>V-JEPA 2, 4 fps × 16-frame windows → 1024-d"]
+  ET["embed_text · text_embed<br/>summary + facts → 2560-d"]
+  S["score · text_embed (vocabulary)<br/>5 normality signals"]
+  V["verify · vlm_deep<br/>only for anomaly candidates"]
+
+  REC --> Q --> P
+  P --> A --> ET --> S
+  P --> EV
+  P --> ED
+  S -. "candidate" .-> V
+
+  P -.-> W1[("chunk_media")]
+  A -.-> W2[("observations<br/>observation_entities<br/>observation_actions")]
+  EV -.-> W3[("Qdrant<br/>videorag_clip_video")]
+  ED -.-> W4[("Qdrant<br/>videorag_clip_dynamics")]
+  ET -.-> W5[("Qdrant<br/>videorag_clip_text")]
+  S -.-> W6[("chunk_scores<br/>anomalies (candidate)")]
+  V -.-> W7[("anomalies<br/>confirmed / dismissed / review")]

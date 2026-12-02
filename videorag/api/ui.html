@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VideoRAG</title>
+<style>
+  :root { --bg:#f6f7f9; --panel:#fff; --text:#1d2330; --muted:#667085; --line:#e4e7ec; --accent:#2f6fed; --warn:#b54708; --ok:#067647; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1218; --panel:#171b23; --text:#e6e8ee; --muted:#98a2b3; --line:#2a303b; --accent:#6c9cff; --warn:#f79009; --ok:#47cd89; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:16px; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--panel); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  .pills { display:flex; gap:6px; flex-wrap:wrap; }
+  .pill { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
+  .pill.on { color:var(--ok); border-color:var(--ok); }
+  .pill.off { color:var(--warn); border-color:var(--warn); }
+  main { max-width:1280px; margin:0 auto; padding:16px; display:grid; gap:16px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  h2 { font-size:14px; margin:0 0 10px; }
+  form { display:flex; gap:8px; flex-wrap:wrap; }
+  input[type=text], select { flex:1; min-width:200px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font:inherit; }
+  button { padding:8px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:12px; }
+  .card { border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--bg); }
+  .card img, .card video { width:100%; aspect-ratio:16/9; object-fit:cover; display:block; background:#000; cursor:pointer; }
+  .card .body { padding:8px 10px; }
+  .meta { color:var(--muted); font-size:12px; }
+  .unusual { color:var(--warn); font-size:12px; }
+  .answer { white-space:pre-wrap; padding:10px 12px; border-left:3px solid var(--accent); background:var(--bg); border-radius:6px; margin-bottom:10px; }
+  .cams { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:12px; }
+  .err { color:var(--warn); white-space:pre-wrap; }
+  details summary { cursor:pointer; color:var(--muted); font-size:12px; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .tab { background:var(--bg); color:var(--text); border:1px solid var(--line); }
+  .tab.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .kbgrid { display:grid; grid-template-columns:minmax(0, 3fr) minmax(0, 2fr); gap:16px; }
+  @media (max-width: 900px) { .kbgrid { grid-template-columns:1fr; } }
+  .md { line-height:1.55; overflow-x:auto; }
+  .md h1 { font-size:18px; margin:4px 0 8px; } .md h2 { font-size:15px; margin:18px 0 6px; } .md h3 { font-size:13px; margin:12px 0 4px; }
+  .md blockquote { margin:8px 0; padding:8px 12px; border-left:3px solid var(--warn); background:var(--bg); border-radius:6px; }
+  .md table { border-collapse:collapse; font-size:12px; margin:6px 0; } .md td, .md th { border:1px solid var(--line); padding:3px 7px; text-align:left; }
+  .md ul { margin:4px 0; padding-left:20px; } .md code { font-size:11px; color:var(--muted); }
+  .item { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:8px; background:var(--bg); }
+  .item .row { display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
+  .small { padding:4px 10px; font-size:12px; }
+  .ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+  .status-confirmed { color:var(--warn); font-weight:600; } .status-dismissed { color:var(--muted); } .status-review { color:var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>VideoRAG</h1>
+  <div class="pills" id="health"></div>
+  <a href="/graph" style="margin-left:auto;color:var(--accent);text-decoration:none">Knowledge graph &amp; pipeline →</a>
+</header>
+<main>
+  <section>
+    <h2>Ask</h2>
+    <form id="askForm"><input type="text" id="q" placeholder="e.g. Did anyone enter the server room after 6pm yesterday?" required><button>Ask</button></form>
+    <div id="askOut" style="margin-top:12px"></div>
+  </section>
+  <section>
+    <h2>Search clips</h2>
+    <form id="searchForm"><input type="text" id="sq" placeholder="e.g. person carrying a box" required><select id="cam"><option value="">All cameras</option></select><button>Search</button></form>
+    <div id="searchOut" style="margin-top:12px"></div>
+  </section>
+  <section>
+    <h2>Alerts</h2>
+    <div class="tabs" id="alertTabs">
+      <button class="tab small active" data-st="">All</button><button class="tab small" data-st="confirmed">Confirmed</button>
+      <button class="tab small" data-st="review">Needs review</button><button class="tab small" data-st="candidate">Being checked</button>
+      <button class="tab small" data-st="dismissed">Dismissed</button>
+    </div>
+    <div class="grid" id="alerts"></div>
+  </section>
+  <section>
+    <h2>Knowledge base</h2>
+    <div class="tabs" id="kbTabs"></div>
+    <div class="kbgrid">
+      <div class="md" id="kbPage"></div>
+      <div>
+        <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap">
+          <button class="small" id="kbRelearn">Re-learn patterns now</button><span class="meta" id="kbStatus"></span>
+        </div>
+        <h2>Patterns and rules</h2>
+        <div id="kbItems"></div>
+        <h2 style="margin-top:14px">Add what you know</h2>
+        <form id="kbAdd"><select id="kbKind"><option value="pattern">Normal pattern</option><option value="rule">Abnormal rule</option></select>
+          <input type="text" id="kbText" placeholder="e.g. Nobody should be in the server room after 21:00" required>
+          <input type="text" id="kbScope" placeholder="time scope (optional)"><button>Add</button></form>
+      </div>
+    </div>
+  </section>
+  <section><h2>Cameras</h2><div class="cams" id="cams"></div></section>
+  <section><h2>Latest clips</h2><div class="grid" id="latest"></div></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function j(url, opts) { const r = await fetch(url, opts); const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(b.detail || r.statusText); return b; }
+
+function clipCard(c, extra = "") {
+  const poster = c.thumb_url ? `poster="${c.thumb_url}"` : "";
+  const unusual = (c.unusual || []).map(u => `<div class="unusual">⚠ ${esc(u.what)}</div>`).join("");
+  return `<div class="card">
+    <video preload="none" controls ${poster} src="${c.video_url}"></video>
+    <div class="body">
+      <div class="meta">#${c.chunk_id} · ${esc(c.camera_name)} · ${esc(c.local_time)} · ${c.duration_s}s</div>
+      <div>${esc(c.summary || "Not analysed yet")}</div>${unusual}${extra}
+    </div></div>`;
+}
+
+async function loadHealth() {
+  try {
+    const h = await j("/health");
+    const pills = [`<span class="pill ${h.database ? "on" : "off"}">db</span>`, `<span class="pill ${h.qdrant ? "on" : "off"}">qdrant</span>`];
+    for (const [role, m] of Object.entries(h.models)) {
+      const cls = !m.configured ? "" : (m.reachable ? "on" : "off");
+      pills.push(`<span class="pill ${cls}" title="${esc(m.model)}">${role}${m.configured ? "" : " · not set"}</span>`);
+    }
+    $("health").innerHTML = pills.join("");
+  } catch (e) { $("health").innerHTML = `<span class="pill off">health: ${esc(e.message)}</span>`; }
+}
+
+async function loadCams() {
+  const cams = await j("/api/cameras");
+  $("cam").innerHTML = `<option value="">All cameras</option>` + cams.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+  $("cams").innerHTML = cams.map(c => {
+    const s = c.session || {};
+    const online = s.started_at && !s.ended_at;
+    const card = c.profile ? `<details><summary>Camera card v${c.profile_version}</summary><div class="meta">${esc(c.profile.scene_type)}: ${esc(c.profile.description)}</div><div class="meta">Regions: ${esc((c.profile.regions || []).map(r => r.name).join(", "))}</div></details>` : `<div class="meta">No camera card yet</div>`;
+    return `<div class="card">${c.snapshot_url ? `<img src="${c.snapshot_url}" alt="">` : ""}<div class="body">
+      <div><b>${esc(c.name)}</b> <span class="pill ${online ? "on" : "off"}">${online ? "recording" : "offline"}</span></div>
+      <div class="meta">${c.chunks} clips · last ${c.last_chunk_at ? new Date(c.last_chunk_at).toLocaleString() : "—"}</div>${card}</div></div>`;
+  }).join("");
+}
+
+async function loadLatest() {
+  const rows = await j("/api/chunks?limit=24");
+  $("latest").innerHTML = rows.map(c => clipCard(c)).join("") || `<div class="meta">No clips yet.</div>`;
+}
+
+$("searchForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const btn = e.submitter; btn.disabled = true; $("searchOut").innerHTML = `<div class="meta">Searching…</div>`;
+  try {
+    const cam = $("cam").value;
+    const r = await j("/api/search", {method: "POST", headers: {"content-type": "application/json"},
+      body: JSON.stringify({query: $("sq").value, cameras: cam ? [cam] : null})});
+    const errs = Object.entries(r.errors || {}).map(([k, v]) => `<div class="err">${k}: ${esc(v)}</div>`).join("");
+    $("searchOut").innerHTML = `<div class="meta">Sources: ${r.sources_used.join(", ")}${r.reranked ? " · reranked" : ""}</div>${errs}
+      <div class="grid" style="margin-top:8px">${r.hits.map(h => clipCard(h, `<div class="meta">score ${h.score} · ${Object.keys(h.sources).join("+")}</div>`)).join("") || `<div class="meta">No matches.</div>`}</div>`;
+  } catch (err) { $("searchOut").innerHTML = `<div class="err">${esc(err.message)}</div>`; }
+  btn.disabled = false;
+};
+
+$("askForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const btn = e.submitter; btn.disabled = true; $("askOut").innerHTML = `<div class="meta">Thinking — the model is watching the best clips…</div>`;
+  try {
+    const r = await j("/api/ask", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({question: $("q").value})});
+    $("askOut").innerHTML = `<div class="answer">${esc(r.answer)}</div><div class="meta">Confidence: ${r.confidence} · watched clips ${r.watched.join(", ") || "none"}</div>
+      <details><summary>Retrieval plan</summary><pre class="meta">${esc(JSON.stringify(r.plan, null, 2))}</pre></details>
+      <div class="grid" style="margin-top:8px">${r.citations.map(c => clipCard(c, `<div class="meta">Cited: ${esc(c.why)}</div>`)).join("")}</div>`;
+  } catch (err) { $("askOut").innerHTML = `<div class="err">${esc(err.message)}</div>`; }
+  btn.disabled = false;
+};
+
+// ---- markdown (enough for the knowledge pages) -----------------------------------------------
+function inline(t) {
+  return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[\s(])[_*](.+?)[_*](?=[\s).,;:]|$)/g, "$1<i>$2</i>")
+    .replace(/`(.+?)`/g, "<code>$1</code>");
+}
+function md(src) {
+  const out = []; let list = 0, table = null, para = [];
+  const flush = () => { if (para.length) { out.push(`<p>${inline(para.join(" "))}</p>`); para = []; }
+    while (list) { out.push("</ul>"); list--; } if (table) { out.push(table + "</table>"); table = null; } };
+  for (const line of src.split("\n")) {
+    let m;
+    if (!line.trim()) { flush(); continue; }
+    if ((m = line.match(/^(#{1,3}) (.*)/))) { flush(); out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); continue; }
+    if (line.startsWith("> ")) { flush(); out.push(`<blockquote>${inline(line.slice(2))}</blockquote>`); continue; }
+    if (line.startsWith("|")) {
+      if (/^\|[-| ]+\|$/.test(line)) continue;
+      const cells = line.split("|").slice(1, -1).map(c => inline(c.trim()));
+      if (!table) { flush(); table = "<table><tr>" + cells.map(c => `<th>${c}</th>`).join("") + "</tr>"; }
+      else table += "<tr>" + cells.map(c => `<td>${c}</td>`).join("") + "</tr>";
+      continue;
+    }
+    if ((m = line.match(/^(\s*)- (.*)/))) {
+      if (para.length) { out.push(`<p>${inline(para.join(" "))}</p>`); para = []; }
+      const depth = m[1].length >= 2 ? 2 : 1;
+      while (list < depth) { out.push("<ul>"); list++; } while (list > depth) { out.push("</ul>"); list--; }
+      out.push(`<li>${inline(m[2])}</li>`); continue;
+    }
+    para.push(line);
+  }
+  flush(); return out.join("\n");
+}
+
+// ---- alerts ----------------------------------------------------------------------------------
+let alertStatus = "";
+async function loadAlerts() {
+  const rows = await j(`/api/anomalies?limit=30${alertStatus ? "&status=" + alertStatus : ""}`);
+  $("alerts").innerHTML = rows.map(a => {
+    const why = (a.reasons || []).map(r => `<div class="meta">• ${esc(r.signal)}: ${esc(r.explanation)}</div>`).join("");
+    const fb = a.feedback ? `<div class="meta">Operator: <b>${esc(a.feedback)}</b></div>` :
+      `<div class="item row" style="border:0;padding:0;background:none"><button class="small" onclick="feedback(${a.id},'real')">Real incident</button>
+       <button class="small ghost" onclick="feedback(${a.id},'normal')">This is normal</button></div>`;
+    const head = `<div><span class="status-${a.status}">${esc(a.status)}</span> · ${esc(a.severity || "")} ${esc(a.category || "")}</div>`;
+    return clipCard(a.clip || {}, head + `<div>${esc(a.explanation || "")}</div>` + why + fb);
+  }).join("") || `<div class="meta">No alerts${alertStatus ? " with this status" : ""}. During the learning period only clearly visible incidents are raised.</div>`;
+}
+async function feedback(id, label) {
+  const note = label === "normal" ? prompt("Optional: why is this normal?") : prompt("Optional: what happened?");
+  await j(`/api/anomalies/${id}/feedback`, {method: "POST", headers: {"content-type": "application/json"},
+    body: JSON.stringify({label, note: note || null})});
+  loadAlerts(); setTimeout(() => loadKb(), 3000);
+}
+document.querySelectorAll("#alertTabs .tab").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#alertTabs .tab").forEach(x => x.classList.remove("active")); b.classList.add("active");
+  alertStatus = b.dataset.st; loadAlerts();
+});
+
+// ---- knowledge base --------------------------------------------------------------------------
+let kbCam = null;
+async function loadKbTabs() {
+  const idx = await j("/api/kb");
+  if (!kbCam && idx.length) kbCam = idx[0].id;
+  $("kbTabs").innerHTML = idx.map(c => `<button class="tab small ${c.id === kbCam ? "active" : ""}" data-cam="${c.id}">${esc(c.name)}
+    ${c.learning.learning ? `· learning ${c.learning.online_hours}/${c.learning.needed_hours}h` : ""}</button>`).join("");
+  document.querySelectorAll("#kbTabs .tab").forEach(b => b.onclick = () => { kbCam = b.dataset.cam; loadKbTabs(); loadKb(); });
+}
+async function loadKb() {
+  if (!kbCam) return;
+  const r = await j(`/api/kb/${kbCam}`);
+  $("kbPage").innerHTML = r.page ? md(r.page.markdown) + `<div class="meta">Page v${r.page.version}, ${new Date(r.page.created_at).toLocaleString()}</div>` : `<div class="meta">No page yet.</div>`;
+  $("kbItems").innerHTML = r.items.map(it => `<div class="item"><div><b>${it.kind}</b> · <span class="meta">${it.status}${it.source !== "induced" ? " · " + it.source : ""}${it.confidence != null ? " · conf " + it.confidence.toFixed(1) : ""}</span></div>
+    <div>${esc(it.text)}</div>${it.time_scope ? `<div class="meta">${esc(it.time_scope)}</div>` : ""}
+    <div class="row">${it.status !== "approved" ? `<button class="small" onclick="setItem(${it.id},'approved')">Approve</button>` : ""}
+      ${it.status !== "rejected" ? `<button class="small ghost" onclick="setItem(${it.id},'rejected')">Reject</button>` : ""}
+      <button class="small ghost" onclick="editItem(${it.id}, ${JSON.stringify(esc(it.text)).replace(/"/g, "&quot;")})">Edit</button></div></div>`).join("")
+    || `<div class="meta">Nothing learned yet.</div>`;
+}
+async function setItem(id, status, text) {
+  await j(`/api/kb/items/${id}`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(text ? {text} : {status})});
+  loadKb(); setTimeout(loadKb, 4000);
+}
+function editItem(id, current) { const t = prompt("Edit item", current); if (t && t !== current) setItem(id, null, t); }
+$("kbAdd").onsubmit = async (e) => {
+  e.preventDefault();
+  await j(`/api/kb/${kbCam}/items`, {method: "POST", headers: {"content-type": "application/json"},
+    body: JSON.stringify({kind: $("kbKind").value, text: $("kbText").value, time_scope: $("kbScope").value || null})});
+  $("kbText").value = ""; $("kbScope").value = ""; loadKb(); setTimeout(loadKb, 4000);
+};
+$("kbRelearn").onclick = async () => {
+  await j("/api/kb/refresh", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({induce: true})});
+  $("kbStatus").textContent = "Re-learning in the background; the page updates in a minute or two.";
+  setTimeout(() => { loadKb(); $("kbStatus").textContent = ""; }, 90000);
+};
+
+loadHealth(); loadCams(); loadLatest(); loadAlerts(); loadKbTabs().then(loadKb);
+setInterval(() => { loadAlerts(); loadKb(); }, 60000);
+setInterval(() => { loadCams(); loadLatest(); }, 30000);
+setInterval(loadHealth, 60000);
+</script>
+</body>
+</html>

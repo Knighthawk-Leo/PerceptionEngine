@@ -1,0 +1,34 @@
+%%{init: {"themeVariables": {"fontSize": "14px"}}}%%
+sequenceDiagram
+  autonumber
+  actor U as Operator
+  participant API as API /api/ask
+  participant LLM as llm_agent<br/>Qwen3.8-27B
+  participant DB as Postgres
+  participant S as search()
+  participant E as mm_embed + text_embed
+  participant Q as Qdrant
+  participant R as reranker<br/>Qwen3-VL-30B
+  participant V as vlm_fast<br/>Qwen3-VL-30B
+
+  U->>API: question
+  API->>LLM: plan (JSON schema): search_query, cameras, time window, intent
+  LLM-->>API: plan
+  API->>DB: knowledge items (patterns, rules) + learning status
+  API->>DB: alerts in window (confirmed / review)
+  alt window longer than 2 h
+    API->>DB: hour or day summaries
+  else window ≤ 2 h
+    API->>DB: clip-by-clip timeline
+  end
+  API->>S: search_query + filters
+  S->>E: embed query (video space + caption space)
+  S->>Q: kNN on videorag_clip_video and videorag_clip_text
+  S->>DB: full-text over observations
+  S->>S: reciprocal rank fusion (k = 60)
+  S->>R: listwise scoring of top 15 descriptions
+  R-->>S: scores 0–10
+  S-->>API: hits
+  API->>V: top 3 small renditions (512 px, 16 frames) + all context
+  V-->>API: answer + citations + confidence (JSON schema)
+  API-->>U: answer, cited clips, plan

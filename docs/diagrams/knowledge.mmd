@@ -1,0 +1,51 @@
+%%{init: {"flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 25, "rankSpacing": 55}, "themeVariables": {"fontSize": "14px"}}}%%
+flowchart LR
+  subgraph IN["Inputs"]
+    direction TB
+    CLIP["new clip analysed<br/>(every few seconds)"]
+    CARD["camera card<br/>from snapshots · every 12 h<br/>region names kept stable"]
+    OPR(["operator"])
+    FB["alert feedback<br/>real / normal"]
+    OPR --> FB
+  end
+
+  subgraph TICK["Maintenance tick · every 60 s in the worker · continuous learning"]
+    direction TB
+    T1["canonicalise<br/>new labels"]
+    T2["roll up each finished<br/>local hour<br/>(waits ≤ 30 min for analysis)"]
+    T3["refresh that<br/>day's summary"]
+    T4["induce patterns & rules<br/>every 3 h while learning · daily after<br/>keep · sharpen · add · retire"]
+    T5["re-render pages<br/>that changed"]
+    T1 --> T2 --> T3 --> T4 --> T5
+  end
+
+  subgraph LAYERS["Layered memory per camera · Hindsight-style"]
+    direction LR
+    L1["1 · Facts<br/>observations<br/>entities · actions"]
+    L2["2 · Vocabulary<br/>labels merged at cosine ≥ 0.85<br/>people words → person<br/>locations → card regions"]
+    L3["3 · Summaries<br/>local-hour stats + text<br/>day summary"]
+    L4["4 · Patterns & rules<br/>evidence · confidence<br/>learned · approved<br/>rejected · retired"]
+    L5["5 · Knowledge page<br/>knowledge_pages<br/>data/kb/&lt;camera&gt;.md"]
+    L1 --> L2 --> L3 --> L4 --> L5
+  end
+
+  subgraph USE["Knowledge is used by"]
+    direction TB
+    U1["score<br/>baselines per time slot"]
+    U2["verify<br/>what is normal / abnormal here"]
+    U3["ask<br/>knowledge → summaries → clips"]
+  end
+
+  CLIP --> L1
+  CARD --> L2
+  T1 -.-> L2
+  T2 -.-> L3
+  T3 -.-> L3
+  T4 -.-> L4
+  T5 -.-> L5
+  OPR -- "approve · reject · edit · add" --> L4
+  FB -- "becomes an approved item" --> L4
+  L3 --> U1
+  L4 --> U2
+  L3 --> U3
+  L4 --> U3

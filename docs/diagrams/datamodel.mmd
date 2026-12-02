@@ -1,0 +1,184 @@
+%%{init: {"themeVariables": {"fontSize": "13px"}}}%%
+erDiagram
+  cameras ||--o{ camera_profiles : "versioned card"
+  cameras ||--o{ stream_sessions : "online intervals"
+  cameras ||--o{ chunks : records
+  cameras ||--o{ snapshots : heartbeat
+  stream_sessions ||--o{ chunks : during
+  chunks ||--o| chunks : continues
+  chunks ||--o{ jobs : "one per stage"
+  chunks ||--o| chunk_media : proxy
+  chunks ||--o| observations : "VLM facts"
+  chunks ||--o{ observation_entities : has
+  chunks ||--o{ observation_actions : has
+  chunks ||--o| chunk_scores : normality
+  chunks ||--o| anomalies : flagged
+  cameras ||--o{ summaries : "hour / day"
+  cameras ||--o{ knowledge_items : "patterns, rules"
+  cameras ||--o{ knowledge_pages : rendered
+  anomalies ||--o| knowledge_items : "feedback becomes"
+
+  cameras {
+    text id PK
+    text name
+    text rtsp_url
+    text timezone
+    jsonb config
+  }
+  camera_profiles {
+    bigint id PK
+    text camera_id FK
+    int version
+    jsonb card
+    text card_text
+    timestamptz valid_to
+  }
+  stream_sessions {
+    bigint id PK
+    text camera_id FK
+    timestamptz started_at
+    timestamptz last_seen_at
+    timestamptz ended_at
+  }
+  chunks {
+    bigint id PK
+    text camera_id FK
+    timestamptz started_at
+    real duration_s
+    text path
+    real motion_mean
+    jsonb motion_timeline
+    jsonb motion_grid
+    text cut_reason
+    bigint continues_chunk_id FK
+    int profile_version
+  }
+  snapshots {
+    bigint id PK
+    text camera_id FK
+    timestamptz taken_at
+    text path
+    text reason
+  }
+  jobs {
+    bigint id PK
+    bigint chunk_id FK
+    text stage
+    text status
+    int attempts
+    timestamptz run_after
+    text model_version
+    text last_error
+  }
+  chunk_media {
+    bigint chunk_id PK
+    text proxy_path
+    int proxy_frames
+    text small_path
+    int small_frames
+    jsonb thumbs
+  }
+  observations {
+    bigint chunk_id PK
+    text summary
+    text activity_level
+    text motion_source
+    jsonb facts
+    text facts_text
+    tsvector search
+  }
+  observation_entities {
+    bigint id PK
+    bigint chunk_id FK
+    text type
+    text canonical_type
+    int count
+    text location
+    text canonical_location
+    int_array box
+  }
+  observation_actions {
+    bigint id PK
+    bigint chunk_id FK
+    text actor
+    text verb
+    text canonical_verb
+    text object
+    real start_s
+  }
+  vocabulary {
+    text kind PK
+    text label PK
+    text canonical
+    real similarity
+    int occurrences
+  }
+  summaries {
+    bigint id PK
+    text camera_id FK
+    text level
+    timestamptz period_start
+    text slot
+    real online_s
+    jsonb stats
+    text summary
+    bool complete
+  }
+  chunk_scores {
+    bigint chunk_id PK
+    text slot
+    jsonb signals
+    real score
+    bool learning
+    bool candidate
+  }
+  anomalies {
+    bigint id PK
+    bigint chunk_id FK
+    real score
+    jsonb reasons
+    text status
+    jsonb verdict
+    text severity
+    text feedback
+  }
+  knowledge_items {
+    bigint id PK
+    text camera_id FK
+    text kind
+    text text
+    text time_scope
+    real confidence
+    jsonb evidence
+    text status
+    text source
+  }
+  knowledge_pages {
+    bigint id PK
+    text camera_id FK
+    int version
+    text markdown
+  }
+  kv {
+    text key PK
+    jsonb value
+  }
+
+  chunks ||--o| qdrant_videorag_clip_video : "point id = chunk id"
+  chunks ||--o| qdrant_videorag_clip_text : "point id = chunk id"
+  chunks ||--o| qdrant_videorag_clip_dynamics : "point id = chunk id"
+  qdrant_videorag_clip_video {
+    vector_4096 mm_embed "Qwen3-VL-Embedding-8B"
+    keyword camera_id
+    float started_ts
+  }
+  qdrant_videorag_clip_text {
+    vector_2560 text_embed "Qwen3-Embedding-4B"
+    keyword camera_id
+    float started_ts
+  }
+  qdrant_videorag_clip_dynamics {
+    vector_1024 dynamics "V-JEPA 2 ViT-L"
+    keyword camera_id
+    float started_ts
+  }

@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VideoRAG Knowledge</title>
+<script src="/static/vis-network.min.js"></script>
+<style>
+  :root { --bg:#f6f7f9; --panel:#fff; --text:#1d2330; --muted:#667085; --line:#e4e7ec; --accent:#2f6fed; --warn:#b54708; --ok:#067647; --bad:#c0362c;
+          --box:#ffffff; --boxline:#cfd5df; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1218; --panel:#171b23; --text:#e6e8ee; --muted:#98a2b3; --line:#2a303b; --accent:#6c9cff; --warn:#f79009; --ok:#47cd89; --bad:#f97066;
+          --box:#1d222c; --boxline:#343b48; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:14px; padding:10px 16px; border-bottom:1px solid var(--line); background:var(--panel); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  header a { color:var(--accent); text-decoration:none; margin-left:auto; }
+  .tabs { display:flex; gap:6px; }
+  button, select { font:inherit; border-radius:8px; padding:6px 12px; border:1px solid var(--line); background:var(--panel); color:var(--text); cursor:pointer; }
+  button.active, button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  main { padding:12px 16px; }
+  .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; border:1px solid var(--line); font-size:12px; cursor:pointer; user-select:none; background:var(--panel); }
+  .chip.off { opacity:.35; }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
+  .graphwrap { display:grid; grid-template-columns:minmax(0, 1fr) 340px; gap:12px; }
+  @media (max-width: 1000px) { .graphwrap { grid-template-columns:1fr; } }
+  #net { height:68vh; min-height:420px; background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+  aside { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; max-height:68vh; overflow:auto; }
+  aside h2 { font-size:15px; margin:0 0 4px; } aside .meta, .meta { color:var(--muted); font-size:12px; }
+  aside img { width:100%; border-radius:6px; margin-top:6px; cursor:pointer; }
+  aside .kv { margin:6px 0; } aside .kv b { display:block; font-size:11px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.03em; }
+  .timeline { display:flex; align-items:center; gap:10px; margin-top:10px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 12px; flex-wrap:wrap; }
+  .timeline input[type=range] { flex:1; min-width:200px; }
+  #when { font-variant-numeric:tabular-nums; min-width:170px; }
+  .events { margin-top:10px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 12px; max-height:22vh; overflow:auto; font-size:12px; }
+  .events div { padding:2px 0; border-bottom:1px dashed var(--line); } .events .k { display:inline-block; min-width:64px; color:var(--muted); }
+  .new { animation: flash 1.6s ease-out; } @keyframes flash { from { background:rgba(47,111,237,.25); } to { background:transparent; } }
+  #flow { width:100%; height:auto; background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+  #flow .box rect { fill:var(--box); stroke:var(--boxline); stroke-width:1.2; }
+  #flow .box.stage rect { stroke:var(--accent); }
+  #flow .box.kb rect { stroke:#16a34a; }
+  #flow .box.src rect { stroke:#94a3b8; }
+  #flow .box.busy rect { stroke-width:2.4; }
+  #flow .box.failed rect { stroke:var(--bad); stroke-width:2.4; }
+  #flow text { fill:var(--text); font-size:12px; } #flow text.t { font-weight:700; font-size:13px; } #flow text.m { fill:var(--muted); font-size:11px; }
+  #flow text.lane { fill:var(--muted); font-size:12px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; }
+  #flow path.e { fill:none; stroke:var(--boxline); stroke-width:1.6; marker-end:url(#arrow); }
+  #flow path.e.back { stroke:#16a34a; stroke-dasharray:4 4; }
+  #flow path.e.flow { stroke:var(--accent); stroke-width:2.6; stroke-dasharray:8 6; animation: dash 0.8s linear infinite; }
+  #flow text.el { fill:var(--muted); font-size:10.5px; }
+  @keyframes dash { to { stroke-dashoffset:-14; } }
+  .feed { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:10px; }
+  @media (max-width: 900px) { .feed { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:12px; }
+  .card h3 { margin:0 0 6px; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>VideoRAG · Knowledge</h1>
+  <div class="tabs"><button id="tGraph" class="active">Knowledge graph</button><button id="tFlow">Learning pipeline</button></div>
+  <a href="/">← Search &amp; ask</a>
+</header>
+<main>
+  <section id="vGraph">
+    <div class="toolbar">
+      <select id="cam"><option value="">All cameras</option></select>
+      <label class="meta">min clips <select id="minc"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option></select></label>
+      <span id="chips"></span>
+      <button id="fit">Fit</button>
+    </div>
+    <div class="graphwrap">
+      <div id="net"></div>
+      <aside id="detail"><h2>Knowledge graph</h2>
+        <p class="meta">Everything the system has learned, as a graph: cameras and their learned cards and regions, the actors and actions seen there,
+        hour/day roll-ups, the patterns and rules induced from them, and alerts with the feedback they taught. Drag the timeline or press ▶ to watch it being learned.
+        Click any node for details and example clips.</p></aside>
+    </div>
+    <div class="timeline">
+      <button id="play" class="primary">▶ Replay learning</button>
+      <input type="range" id="slider" min="0" max="1000" value="1000">
+      <span id="when" class="meta"></span>
+      <span id="counts" class="meta"></span>
+      <label class="meta"><input type="checkbox" id="live" checked> live</label>
+    </div>
+    <div class="events" id="events"></div>
+  </section>
+
+  <section id="vFlow" hidden>
+    <svg id="flow" viewBox="0 0 1350 580" preserveAspectRatio="xMidYMid meet"></svg>
+    <div class="feed"><div class="card" id="recent"></div><div class="card" id="kbinfo"></div></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+const fmtT = (iso) => iso ? new Date(iso).toLocaleString([], {weekday:"short", day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit"}) : "—";
+const ago = (iso) => { if (!iso) return "never"; const s = Math.round((Date.now() - new Date(iso)) / 1000);
+  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s/60)} min ago` : s < 86400 ? `${Math.round(s/3600)} h ago` : `${Math.round(s/86400)} d ago`; };
+async function j(u) { const r = await fetch(u); if (!r.ok) throw new Error(r.statusText); return r.json(); }
+
+// ---------------------------------------------------------------- knowledge graph
+const GROUPS = {
+  camera:   {name:"Camera",  color:"#2f6fed", shape:"dot",      font:"#fff"},
+  card:     {name:"Camera card", color:"#0ea5b7", shape:"dot", font:"#fff"},
+  region:   {name:"Region",  color:"#14b8a6", shape:"dot"},
+  actor:    {name:"Actor",   color:"#f59e0b", shape:"dot"},
+  action:   {name:"Action",  color:"#a855f7", shape:"dot"},
+  pattern:  {name:"Pattern (normal)", color:"#16a34a", shape:"dot", font:"#fff"},
+  rule:     {name:"Rule (abnormal)",  color:"#dc2626", shape:"dot", font:"#fff"},
+  day:      {name:"Day",     color:"#64748b", shape:"dot"},
+  hour:     {name:"Hour",    color:"#94a3b8", shape:"dot"},
+  alert_confirmed: {name:"Alert confirmed", color:"#dc2626", shape:"dot"},
+  alert_review:    {name:"Alert review",    color:"#2f6fed", shape:"dot"},
+  alert_candidate: {name:"Alert checking",  color:"#f59e0b", shape:"dot"},
+  alert_dismissed: {name:"Alert dismissed", color:"#9ca3af", shape:"dot"},
+};
+const hidden = new Set(["hour"]);
+let G = {nodes: [], edges: [], events: [], range: {}};
+let byId = new Map();
+const nodesDS = new vis.DataSet(), edgesDS = new vis.DataSet();
+const network = new vis.Network($("net"), {nodes: nodesDS, edges: edgesDS}, {
+  groups: Object.fromEntries(Object.entries(GROUPS).map(([k, g]) => [k, {shape: g.shape,
+    color: {background: g.color, border: g.color, highlight: {background: g.color, border: dark ? "#fff" : "#111"}},
+    font: {color: g.font || (dark ? "#e6e8ee" : "#1d2330"), size: 13}}])),
+  nodes: {scaling: {min: 8, max: 42, label: {enabled: false}}, borderWidth: 1, widthConstraint: {maximum: 190}, margin: 8},
+  edges: {arrows: {to: {enabled: true, scaleFactor: .45}}, color: {color: dark ? "rgba(120,130,150,.45)" : "rgba(120,130,150,.4)", highlight: "#2f6fed", inherit: false},
+          smooth: {type: "continuous"}, scaling: {min: 1, max: 6}, font: {size: 10, color: dark ? "#98a2b3" : "#667085", strokeWidth: 0}},
+  physics: {solver: "forceAtlas2Based", forceAtlas2Based: {gravitationalConstant: -60, springLength: 110, springConstant: .06, avoidOverlap: .4},
+            stabilization: {iterations: 250}, maxVelocity: 40},
+  interaction: {hover: true, tooltipDelay: 120, navigationButtons: false},
+});
+
+function chips() {
+  $("chips").innerHTML = Object.entries(GROUPS).filter(([k]) => G.nodes.some(n => n.group === k)).map(([k, g]) =>
+    `<span class="chip ${hidden.has(k) ? "off" : ""}" data-g="${k}"><span class="dot" style="background:${g.color}"></span>${g.name} ${G.nodes.filter(n => n.group === k).length}</span>`).join(" ");
+  document.querySelectorAll("#chips .chip").forEach(c => c.onclick = () => {
+    const g = c.dataset.g; hidden.has(g) ? hidden.delete(g) : hidden.add(g); chips(); applyTime();
+  });
+}
+function tooltip(n) {
+  const d = n.detail || {};
+  return [`${GROUPS[n.group]?.name || n.group}: ${d.text || n.label}`, d.summary || d.description || d.explanation || "",
+          d.clips != null ? `${d.clips} clips` : "", `first seen ${fmtT(n.created)}`].filter(Boolean).join("\n");
+}
+function sliderTime() {
+  const s = new Date(G.range.start).getTime(), e = new Date(G.range.end).getTime();
+  return s + (e - s) * (+$("slider").value / 1000);
+}
+function applyTime() {
+  if (!G.range.start) return;
+  const t = sliderTime();
+  const alive = (o) => (!o.created || new Date(o.created).getTime() <= t) && (!o.retired || new Date(o.retired).getTime() > t);
+  const vis = new Set(G.nodes.filter(n => alive(n) && !hidden.has(n.group)).map(n => n.id));
+  const pos = network.getPositions();
+  const add = [];
+  for (const n of G.nodes) {
+    if (!vis.has(n.id) || nodesDS.get(n.id)) continue;
+    const nb = G.edges.find(e => (e.from === n.id && pos[e.to]) || (e.to === n.id && pos[e.from]));
+    const p = nb ? pos[nb.from === n.id ? nb.to : nb.from] : null;
+    add.push({id: n.id, label: n.label, group: n.group, value: n.value, title: tooltip(n),
+              ...(p ? {x: p.x + (Math.random() - .5) * 60, y: p.y + (Math.random() - .5) * 60} : {})});
+  }
+  nodesDS.add(add);
+  nodesDS.remove(nodesDS.getIds().filter(id => !vis.has(id)));
+  const ve = G.edges.filter(e => alive(e) && vis.has(e.from) && vis.has(e.to));
+  const veIds = new Set(ve.map(e => e.id));
+  edgesDS.add(ve.filter(e => !edgesDS.get(e.id)).map(e => ({id: e.id, from: e.from, to: e.to, value: e.value,
+    title: `${byId.get(e.from)?.label} — ${e.kind} → ${byId.get(e.to)?.label}${e.label ? ` (${e.label} clips)` : ""}`,
+    dashes: e.kind === "mentions" || e.kind === "learned from", label: ["does", "sees", "seen in"].includes(e.kind) ? undefined : undefined})));
+  edgesDS.remove(edgesDS.getIds().filter(id => !veIds.has(id)));
+  $("when").textContent = new Date(t).toLocaleString([], {weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit"});
+  $("counts").textContent = `${vis.size} nodes · ${veIds.size} links`;
+  const ev = G.events.filter(e => new Date(e.t).getTime() <= t).slice(-60).reverse();
+  $("events").innerHTML = ev.map((e, i) => `<div class="${i === 0 && playing ? "new" : ""}"><span class="k">${new Date(e.t).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</span>
+    <span class="k">${esc(e.kind)}</span>${e.camera_id ? `<b>${esc(e.camera_id)}</b> · ` : ""}${esc(e.text)}</div>`).join("")
+    || `<div class="meta">Nothing learned yet at this point in time.</div>`;
+}
+function showDetail(id) {
+  const n = byId.get(id); if (!n) return;
+  const d = n.detail || {};
+  const links = G.edges.filter(e => e.from === id || e.to === id).map(e => {
+    const other = byId.get(e.from === id ? e.to : e.from); return other ? `${e.from === id ? "→" : "←"} ${e.kind} <b>${esc(other.label)}</b>` : "";
+  }).filter(Boolean);
+  const kv = Object.entries(d).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length))
+    .map(([k, v]) => `<div class="kv"><b>${esc(k.replace(/_/g, " "))}</b>${Array.isArray(v) ? v.map(esc).join("<br>") : esc(typeof v === "number" ? +v.toFixed(2) : v)}</div>`).join("");
+  const ex = (n.examples || []).map(x => `<div class="meta" style="margin-top:8px">${fmtT(x.started_at)} · ${esc(x.camera_id)}</div>
+    ${x.thumb_url ? `<img src="${x.thumb_url}" onclick="window.open('${x.video_url}')" alt="">` : ""}<div class="meta">${esc(x.summary || "")}</div>`).join("");
+  $("detail").innerHTML = `<h2>${esc(n.label)}</h2><div class="meta">${GROUPS[n.group]?.name || n.group} · first seen ${fmtT(n.created)}${n.retired ? ` · retired ${fmtT(n.retired)}` : ""}</div>
+    ${kv}${ex ? `<div class="kv"><b>example clips</b></div>${ex}` : ""}
+    ${links.length ? `<div class="kv"><b>connections (${links.length})</b>${links.slice(0, 40).join("<br>")}</div>` : ""}`;
+}
+network.on("click", (p) => { if (p.nodes.length) showDetail(p.nodes[0]); });
+
+async function loadGraph(keepView) {
+  const cam = $("cam").value, minc = $("minc").value;
+  G = await j(`/api/graph?min_clips=${minc}${cam ? "&camera=" + cam : ""}`);
+  byId = new Map(G.nodes.map(n => [n.id, n]));
+  if (!keepView) { nodesDS.clear(); edgesDS.clear(); }
+  chips(); applyTime();
+  if (!keepView) { network.stabilize(400); network.once("stabilized", () => network.fit({animation: {duration: 600}})); }
+}
+let playing = null;
+$("play").onclick = () => {
+  if (playing) { clearInterval(playing); playing = null; $("play").textContent = "▶ Replay learning"; return; }
+  $("live").checked = false;
+  if (+$("slider").value >= 1000) { $("slider").value = 0; nodesDS.clear(); edgesDS.clear(); }
+  $("play").textContent = "❚❚ Pause";
+  playing = setInterval(() => {
+    const v = Math.min(1000, +$("slider").value + 6); $("slider").value = v; applyTime();
+    if (v >= 1000) { clearInterval(playing); playing = null; $("play").textContent = "▶ Replay learning"; $("live").checked = true; }
+  }, 90);
+};
+$("slider").oninput = () => { $("live").checked = +$("slider").value >= 1000; applyTime(); };
+$("fit").onclick = () => network.fit({animation: true});
+$("cam").onchange = () => loadGraph(false);
+$("minc").onchange = () => loadGraph(false);
+setInterval(() => { if ($("live").checked && !playing && !$("vGraph").hidden) { $("slider").value = 1000; loadGraph(true); } }, 30000);
+
+// ---------------------------------------------------------------- lineage (pipeline) view
+const W = 186, H = 100;
+const BOX = {
+  rec:     {x: 250, y: 92,  kind: "src",   title: "Motion recorder"},
+  proxy:   {x: 470, y: 92,  kind: "stage", title: "proxy"},
+  analyze: {x: 690, y: 28,  kind: "stage", title: "analyze"},
+  embed_video:    {x: 690, y: 152, kind: "stage", title: "embed_video"},
+  embed_dynamics: {x: 690, y: 276, kind: "stage", title: "embed_dynamics"},
+  embed_text: {x: 910, y: 28, kind: "stage", title: "embed_text"},
+  score:   {x: 1124, y: 28,  kind: "stage", title: "score"},
+  verify:  {x: 1124, y: 152, kind: "stage", title: "verify"},
+  facts:   {x: 1124, y: 430, kind: "kb", title: "Facts"},
+  vocab:   {x: 910, y: 430, kind: "kb", title: "Vocabulary"},
+  summ:    {x: 690, y: 430, kind: "kb", title: "Hour / day summaries"},
+  items:   {x: 470, y: 430, kind: "kb", title: "Patterns & rules"},
+  pages:   {x: 250, y: 430, kind: "kb", title: "Knowledge pages"},
+  ask:     {x: 30,  y: 430, kind: "src", title: "Ask · operators"},
+};
+const EDGES = [
+  ["rec", "proxy", ""], ["proxy", "analyze", ""], ["proxy", "embed_video", ""], ["proxy", "embed_dynamics", ""],
+  ["analyze", "embed_text", ""], ["embed_text", "score", ""], ["score", "verify", "candidates"],
+  ["verify", "facts", "observations · scores · alerts"], ["facts", "vocab", ""], ["vocab", "summ", ""], ["summ", "items", ""],
+  ["items", "pages", ""], ["pages", "ask", ""],
+];
+// Feedback loop, routed around the outside so it does not cross the pipeline.
+const LOOPS = [
+  {id: "items-score", back: true, d: () => { const x = BOX.items.x + W / 2 + 20, y0 = BOX.items.y + H, R = 1336;
+    return `M${x},${y0} L${x},${y0 + 26} L${R},${y0 + 26} L${R},${BOX.score.y + H / 2} L${BOX.score.x + W + 4},${BOX.score.y + H / 2}`; },
+   label: {x: 760, y: 551, text: "learned knowledge → baselines for scoring, context for verification"}},
+  {id: "items-verify", back: true, d: () => { const R = 1336;
+    return `M${R},${BOX.verify.y + H / 2} L${BOX.verify.x + W + 4},${BOX.verify.y + H / 2}`; }},
+  {id: "ask-items", back: true, d: () => { const x0 = BOX.ask.x + W / 2, y0 = BOX.ask.y + H, x1 = BOX.items.x + 30;
+    return `M${x0},${y0} L${x0},${y0 + 14} L${x1},${y0 + 14} L${x1},${y0 + 4}`; },
+   label: {x: 150, y: 560, text: "operator feedback & edits → fixed knowledge"}},
+];
+let camBoxes = [];
+function path(a, b, back) {
+  const A = BOX[a] || a, B = BOX[b] || b;
+  let x1, y1, x2, y2;
+  if (Math.abs(A.y - B.y) < 20) { x1 = A.x < B.x ? A.x + W : A.x; x2 = A.x < B.x ? B.x : B.x + W; y1 = A.y + H / 2; y2 = B.y + H / 2; }
+  else if (Math.abs(A.x - B.x) < 20) { x1 = x2 = A.x + W / 2; y1 = A.y < B.y ? A.y + H : A.y; y2 = A.y < B.y ? B.y : B.y + H; }
+  else if (back) { x1 = A.x + W / 2 + 30; y1 = A.y; x2 = B.x + W / 2 - 30; y2 = B.y + H;
+    return `M${x1},${y1} C${x1},${y1 - 120} ${x2},${y2 + 120} ${x2},${y2}`; }
+  else if (A.y + H < B.y && B.x < A.x + W) { x1 = A.x + W / 2 + 40; y1 = A.y + H; x2 = B.x + W / 2; y2 = B.y;
+    return `M${x1},${y1} C${x1},${y1 + 140} ${x2},${y2 - 140} ${x2},${y2}`; }
+  else { x1 = A.x + W; y1 = A.y + H / 2; x2 = B.x; y2 = B.y + H / 2; }
+  const mx = (x1 + x2) / 2;
+  return Math.abs(y1 - y2) < 2 || x1 === x2 ? `M${x1},${y1} L${x2},${y2}` : `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
+}
+function buildFlow(cams) {
+  const svg = $("flow");
+  camBoxes = cams.map((c, i) => ({id: "cam:" + c.id, x: 30, y: 40 + i * 120, kind: "src", title: c.name, cam: c}));
+  camBoxes.forEach(b => BOX[b.id] = b);
+  let s = `<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="${dark ? "#5b6476" : "#9aa4b2"}"/></marker></defs>
+    <text class="lane" x="30" y="20">Processing lineage — every clip, incrementally (source → transforms → stores)</text>
+    <text class="lane" x="30" y="412">Knowledge — consolidated continuously and fed back into scoring</text>`;
+  const edges = [...camBoxes.map(b => [b.id, "rec", ""]), ...EDGES];
+  for (const [a, b, label] of edges) {
+    s += `<path id="e-${a}-${b}" class="e" d="${path(a, b)}"/>`;
+    if (label) { const A = BOX[a], B = BOX[b];
+      const vertical = Math.abs(A.x - B.x) < 20;
+      const lx = vertical ? A.x + W / 2 - 8 : (A.x + B.x + W) / 2 + 6, ly = vertical ? (A.y + H + B.y) / 2 + 4 : (A.y + B.y + H) / 2 - 6;
+      s += `<text class="el" x="${lx}" y="${ly}"${vertical ? ' text-anchor="end"' : ""}>${label}</text>`; }
+  }
+  for (const l of LOOPS) {
+    s += `<path id="e-${l.id}" class="e back" d="${l.d()}"/>`;
+    if (l.label) s += `<text class="el" x="${l.label.x}" y="${l.label.y}">${l.label.text}</text>`;
+  }
+  for (const [id, b] of Object.entries(BOX)) {
+    s += `<g class="box ${b.kind}" id="b-${id}"><rect x="${b.x}" y="${b.y}" width="${W}" height="${H}" rx="10"/>
+      <text class="t" x="${b.x + 12}" y="${b.y + 22}">${esc(b.title)}</text>
+      <text class="m" id="m1-${id}" x="${b.x + 12}" y="${b.y + 41}"></text>
+      <text id="m2-${id}" x="${b.x + 12}" y="${b.y + 61}"></text>
+      <text class="m" id="m3-${id}" x="${b.x + 12}" y="${b.y + 80}"></text></g>`;
+  }
+  svg.innerHTML = s;
+}
+const setT = (id, a, b, c) => { const f = (k, v) => { const el = $(k + "-" + id); if (el && v != null) el.textContent = v; };
+  f("m1", a); f("m2", b); f("m3", c); };
+let prevDone = {};
+function flowPulse(edgeIds) {
+  edgeIds.forEach(id => { const el = $("e-" + id); if (!el) return; el.classList.add("flow"); setTimeout(() => el.classList.remove("flow"), 3500); });
+}
+async function loadFlow() {
+  const L = await j("/api/lineage");
+  if (!camBoxes.length) buildFlow(L.cameras);
+  const st = L.stores, pulses = [];
+  for (const c of L.cameras) setT("cam:" + c.id, c.online ? "● recording" : "○ offline", `${c.clips_1h} clips last hour`,
+    c.session ? `seen ${ago(c.session.last_seen_at)}` : "");
+  setT("rec", "CPU · motion-adaptive chunks", `${st.chunks} clips · ${(st.seconds / 3600).toFixed(1)} h`,
+    `${(st.bytes / 1e9).toFixed(2)} GB · last ${ago(st.last_chunk)}`);
+  const short = (m) => (m || "").replace(/^.*\//, "").replace("-Instruct-FP8", "").replace("-FP8", "");
+  for (const [name, s] of Object.entries(L.stages)) {
+    const c = s.counts, done = c.done || 0, pend = (c.pending || 0) + (c.running || 0), fail = c.failed || 0;
+    const writes = {analyze: `→ ${st.observations} observations`, embed_video: `→ ${st.qdrant.clip_video} vectors`,
+      embed_dynamics: `→ ${st.qdrant.clip_dynamics} vectors`, embed_text: `→ ${st.qdrant.clip_text} vectors`,
+      score: `→ ${st.scores} scored`, verify: `→ ${st.anomalies} alerts · ${st.confirmed} conf.`, proxy: "→ proxies + thumbs"}[name] || "";
+    const label = name === "score" ? "5 normality signals" : name === "verify" ? short(s.model) + " vs normal clips" : short(s.model);
+    setT(name, label || "—", `${done} done${pend ? ` · ${pend} queued` : ""}${fail ? ` · ${fail} failed` : ""}`, `${writes} · ${ago(s.last_done)}`);
+    const g = $("b-" + name); if (g) { g.classList.toggle("busy", pend > 0); g.classList.toggle("failed", fail > 0); }
+    if (prevDone[name] != null && done > prevDone[name]) {
+      if (name === "proxy") pulses.push("rec-proxy"); else if (["analyze", "embed_video", "embed_dynamics"].includes(name)) pulses.push("proxy-" + name);
+      else if (name === "embed_text") pulses.push("analyze-embed_text"); else if (name === "score") pulses.push("embed_text-score");
+      else if (name === "verify") pulses.push("score-verify");
+      if (name === "analyze") pulses.push("analyze-facts");
+    }
+    prevDone[name] = done;
+  }
+  setT("facts", "observations · entities · actions", `${st.observations} · ${st.entities} · ${st.actions}`, `last ${ago(st.last_observation)}`);
+  setT("vocab", "labels → concepts (embeddings)", `${st.vocab_labels} labels → ${st.vocab_concepts}`, `last new label ${ago(st.last_vocab)}`);
+  setT("summ", "stats + written log per camera", `${st.hours} hours · ${st.days} days`, `last ${ago(st.last_summary)}`);
+  setT("items", "induced every 3 h / daily", `${st.items} active · ${st.items_retired} retired`, `last change ${ago(st.last_item)}`);
+  setT("pages", "data/kb/<camera>.md", `${st.page_versions} versions · ${st.card_versions} cards`, `last ${ago(st.last_page)}`);
+  setT("ask", "questions · alerts · feedback", "reads knowledge first", "feedback → fixed knowledge");
+  for (const k of ["facts", "vocab", "summ", "items", "pages"]) {
+    const key = {facts: "last_observation", vocab: "last_vocab", summ: "last_summary", items: "last_item", pages: "last_page"}[k];
+    if (prevDone["kb_" + k] && st[key] !== prevDone["kb_" + k]) pulses.push({facts: "facts-vocab", vocab: "vocab-summ", summ: "summ-items", items: "items-pages", pages: "pages-ask"}[k]);
+    prevDone["kb_" + k] = st[key];
+  }
+  flowPulse(pulses);
+  $("recent").innerHTML = `<h3>Latest work</h3>` + L.recent.map(r => `<div>${ago(r.updated_at)} · <b>${esc(r.stage)}</b> · clip #${r.chunk_id} · ${esc(r.camera_id)}</div>`).join("");
+  const kt = L.kb_tick;
+  $("kbinfo").innerHTML = `<h3>Knowledge maintenance</h3>` + (kt ? `<div>Last tick ${ago(kt.at)}: ${kt.hours} hour(s) rolled up, ${kt.induced} induction(s), ${kt.pages} page(s) re-rendered, ${kt.vocab_chunks} clip(s) canonicalised.</div>` : "<div>No tick recorded yet.</div>")
+    + `<div class="meta" style="margin-top:6px">Every minute: vocabulary → finished hours → day summaries → patterns &amp; rules (every 3 h while learning, daily after) → pages.
+       Green dashed arrows are the feedback loop: learned knowledge sets the baselines for scoring and the context for verification and answers.</div>`;
+}
+let flowTimer = null;
+
+// ---------------------------------------------------------------- tabs
+function show(which) {
+  $("vGraph").hidden = which !== "graph"; $("vFlow").hidden = which !== "flow";
+  $("tGraph").classList.toggle("active", which === "graph"); $("tFlow").classList.toggle("active", which === "flow");
+  if (which === "flow") { loadFlow(); flowTimer = flowTimer || setInterval(loadFlow, 4000); }
+  else { clearInterval(flowTimer); flowTimer = null; network.redraw(); }
+  history.replaceState(null, "", which === "flow" ? "#pipeline" : "#graph");
+}
+$("tGraph").onclick = () => show("graph"); $("tFlow").onclick = () => show("flow");
+
+(async () => {
+  const cams = await j("/api/cameras");
+  $("cam").innerHTML += cams.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+  await loadGraph(false);
+  show(location.hash === "#pipeline" ? "flow" : "graph");
+})();
+</script>
+</body>
+</html>

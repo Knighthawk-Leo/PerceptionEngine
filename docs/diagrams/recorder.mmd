@@ -1,0 +1,24 @@
+%%{init: {"themeVariables": {"fontSize": "14px"}}}%%
+stateDiagram-v2
+  direction LR
+  state "Motion detector (every 5th frame, 320 px gray)" as MD {
+    direction TB
+    d1: Gaussian blur → MOG2 background model
+    d2: mask ignore_regions (e.g. on-screen clock)
+    d3: 9×16 grid, each cell minus its own 75th-percentile noise floor
+    d4: score = mean of cells above floor (LED / fairy-light flicker learned away)
+    d5: > 50% of frame changed → global change (IR switch, camera moved) → relearn
+    d1 --> d2
+    d2 --> d3
+    d3 --> d4
+    d4 --> d5
+  }
+
+  [*] --> Idle
+  Idle: Idle<br/>packets kept in a ring buffer<br/>(pre_roll + 12 s)
+  Recording: Recording<br/>stream copy, no re-encode
+  Idle --> Recording: score ≥ start_threshold (0.006)<br/>for start_min_s (0.8 s)<br/>start at last keyframe ≤ pre_roll (3 s) before
+  Recording --> Recording: keyframe and elapsed ≥ target_length<br/>(8 s strong motion … 60 s weak motion)<br/>cut, next chunk continues this one
+  Recording --> Idle: quiet ≥ post_roll (4 s)<br/>and elapsed ≥ min_chunk (8 s)<br/>close chunk
+  Recording --> Idle: stream error → flush, reconnect with backoff
+  MD --> Idle: score
