@@ -1,4 +1,4 @@
-# VideoRAG
+# PerceptionEngine
 
 A standalone service that records cameras on motion, builds a knowledge base of what happens in front of each
 camera, and answers natural-language questions about it. All model inference runs on a remote GPU machine
